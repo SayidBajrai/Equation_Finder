@@ -12,6 +12,7 @@ A Flask web application that analyzes relationships between variables in CSV fil
   - Logarithmic relationships: y = L₀ * log(polynomial up to 2)
   - Exponential relationships: y = E₀ * e^(polynomial up to 2)
   - Inverse relationships: y = I₀ / (polynomial up to 2)
+  - Sum of sines: y = Σ(i=1 to 6) S_i * sin(a_i * x + b_i)
   - All models include constant scaling coefficients for better fit accuracy
 - Automatically selects the best model based on R² score
 - **Export all tested models** - Download a detailed report of all tested models sorted by R² score
@@ -33,6 +34,8 @@ The application tests multiple relationship types:
 - **Exponential**: `y = E₀ * e^(polynomial)` with scaling coefficient
 - **Logarithmic**: `y = L₀ * log(polynomial)` with scaling coefficient
 - **Inverse**: `y = I₀ / (polynomial)` with scaling coefficient
+- **Sum of Sines**: `y = Σ(i=1 to n) S_i * sin(a_i * x + b_i)` where n can be up to 6 terms
+  - Example: `y = 2.0*sin(2.0*x+1.0) + 0.1*sin(10.0*x+3.0)`
 
 ## Documentation
 
@@ -90,6 +93,7 @@ The `data/` directory contains sample CSV files:
 - `cubic_relationship.csv` - Cubic relationship
 - `exponential_relationship.csv` - Exponential relationship (y ∝ e^x)
 - `inverse_relationship.csv` - Inverse relationship (y ∝ 1/x)
+- `sum_sines_relationship.csv` - Sum of sine functions (oscillatory data)
 - `normal_distribution.csv` - Normal distribution data (bell curve)
 - `multiple_variables.csv` - Multiple variables (volume, pressure, temperature)
 

@@ -5,6 +5,8 @@ import json
 import io
 from scipy import stats
 from scipy.optimize import curve_fit
+from scipy.optimize import OptimizeWarning
+import warnings
 from sklearn.preprocessing import PolynomialFeatures
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import r2_score
@@ -16,7 +18,78 @@ import matplotlib.pyplot as plt
 app = Flask(__name__)
 
 def fit_polynomial(x, y, degree):
-    """Fit polynomial model and return model, features, r2, and equation"""
+    """
+    Fit a polynomial model to the data using linear regression.
+    
+    Fits a polynomial of specified degree to the relationship between x and y.
+    Uses sklearn's PolynomialFeatures and LinearRegression for fitting.
+    
+    Parameters:
+    -----------
+    x : numpy.ndarray
+        Input variable values (1D array). Must be numeric and finite.
+        Shape: (n_samples,)
+    
+    y : numpy.ndarray
+        Output variable values (1D array). Must be numeric and finite.
+        Shape: (n_samples,) - must match length of x
+    
+    degree : int
+        Degree of the polynomial to fit. Must be >= 1.
+        Examples: 1 = linear, 2 = quadratic, 3 = cubic, etc.
+        Maximum recommended: 6 (to avoid overfitting)
+    
+    Returns:
+    --------
+    dict or None
+        If successful, returns a dictionary with the following keys:
+        
+        - 'model' : sklearn.linear_model.LinearRegression
+            Fitted linear regression model (trained on polynomial features)
+        
+        - 'poly_features' : sklearn.preprocessing.PolynomialFeatures
+            Polynomial feature transformer (used to transform x to polynomial features)
+        
+        - 'r2' : float
+            R² (coefficient of determination) score. Range: (-∞, 1.0]
+            Higher values indicate better fit. 1.0 = perfect fit.
+        
+        - 'equation' : str
+            Human-readable equation string in format: "y = aₙxⁿ + ... + a₁x + a₀"
+            Example: "y = 2.5000x² + 1.2000x + 0.5000"
+        
+        - 'model_type' : str
+            Always 'polynomial' for this function
+        
+        - 'degree' : int
+            The polynomial degree that was fitted (same as input parameter)
+        
+        Returns None if:
+        - Fitting fails (e.g., insufficient data, numerical errors)
+        - Invalid input parameters
+        - All coefficients are effectively zero
+    
+    Raises:
+    -------
+    No exceptions are raised. All errors are caught and return None.
+    
+    Notes:
+    ------
+    - Uses least squares linear regression on polynomial features
+    - Automatically handles polynomial feature generation (x, x², x³, etc.)
+    - Only includes non-zero coefficients in the equation string
+    - Coefficients with absolute value < 1e-10 are considered zero
+    
+    Examples:
+    --------
+    >>> x = np.array([1, 2, 3, 4, 5])
+    >>> y = np.array([2, 5, 10, 17, 26])  # y ≈ x² + 1
+    >>> result = fit_polynomial(x, y, degree=2)
+    >>> print(result['equation'])
+    y = 1.0000x² + 0.0000x + 1.0000
+    >>> print(f"R² = {result['r2']:.4f}")
+    R² = 1.0000
+    """
     try:
         poly_features = PolynomialFeatures(degree=degree)
         x_poly = poly_features.fit_transform(x.reshape(-1, 1))
@@ -55,7 +128,88 @@ def fit_polynomial(x, y, degree):
         return None
 
 def fit_logarithmic(x, y, degree):
-    """Fit y = L₀ * log(polynomial up to 2) using non-linear optimization"""
+    """
+    Fit a logarithmic model: y = L₀ * log(polynomial) using non-linear optimization.
+    
+    Fits a model where y is proportional to the logarithm of a polynomial of x.
+    Uses scipy.optimize.curve_fit for non-linear least squares fitting.
+    Automatically ensures the polynomial argument is always positive for valid logarithm.
+    
+    Parameters:
+    -----------
+    x : numpy.ndarray
+        Input variable values (1D array). Must be numeric and finite.
+        Shape: (n_samples,)
+    
+    y : numpy.ndarray
+        Output variable values (1D array). Must be numeric and finite.
+        Shape: (n_samples,) - must match length of x
+        No restrictions on sign (can be positive or negative)
+    
+    degree : int
+        Degree of polynomial inside the logarithm. Must be 1 or 2.
+        - degree=1: y = L₀ * log(a₁x + a₀)
+        - degree=2: y = L₀ * log(a₂x² + a₁x + a₀)
+    
+    Returns:
+    --------
+    dict or None
+        If successful, returns a dictionary with the following keys:
+        
+        - 'model' : callable
+            Fitted function that takes x_data and returns predicted y values.
+            Signature: model(x_data, *params) -> y_pred
+        
+        - 'params' : numpy.ndarray
+            Optimized parameters array. Structure depends on degree:
+            - degree=1: [L₀, a₁, a₀] (3 parameters)
+            - degree=2: [L₀, a₂, a₁, a₀] (4 parameters)
+        
+        - 'r2' : float
+            R² (coefficient of determination) score. Range: (-∞, 1.0]
+            Higher values indicate better fit.
+        
+        - 'equation' : str
+            Human-readable equation string.
+            Example: "y = 2.5000 * log(1.2000x + 0.5000)"
+        
+        - 'model_type' : str
+            Always 'logarithmic' for this function
+        
+        - 'degree' : int
+            The polynomial degree used (1 or 2)
+        
+        - 'transform' : str
+            Always 'log_with_coeff' for this function
+        
+        - 'L0' : float
+            The scaling coefficient L₀ extracted from params[0]
+        
+        Returns None if:
+        - Optimization fails to converge
+        - Insufficient data points
+        - Numerical errors during fitting
+        - All fitted terms are effectively zero
+    
+    Raises:
+    -------
+    No exceptions are raised. All errors are caught and return None.
+    
+    Notes:
+    ------
+    - Uses non-linear optimization (Levenberg-Marquardt algorithm)
+    - Automatically shifts polynomial to ensure it's always positive
+    - Maximum function evaluations: 5000
+    - Initial guess: L₀=1.0, polynomial coefficients ≈ 1.0
+    
+    Examples:
+    --------
+    >>> x = np.array([1, 2, 3, 4, 5])
+    >>> y = np.array([0.693, 1.099, 1.386, 1.609, 1.792])  # y ≈ log(x)
+    >>> result = fit_logarithmic(x, y, degree=1)
+    >>> print(result['equation'])
+    y = 1.0000 * log(1.0000x + 0.0000)
+    """
     try:
         # Define the function to fit: y = L₀ * log(a₂x² + a₁x + a₀)
         # We need to ensure the polynomial is always positive
@@ -131,7 +285,89 @@ def fit_logarithmic(x, y, degree):
         return None
 
 def fit_exponential(x, y, degree):
-    """Fit y = E₀ * e^(polynomial up to 2) using non-linear optimization"""
+    """
+    Fit an exponential model: y = E₀ * e^(polynomial) using non-linear optimization.
+    
+    Fits a model where y is proportional to the exponential of a polynomial of x.
+    Uses scipy.optimize.curve_fit for non-linear least squares fitting.
+    Requires all y values to be positive (logarithm domain requirement).
+    
+    Parameters:
+    -----------
+    x : numpy.ndarray
+        Input variable values (1D array). Must be numeric and finite.
+        Shape: (n_samples,)
+    
+    y : numpy.ndarray
+        Output variable values (1D array). Must be numeric, finite, and POSITIVE.
+        Shape: (n_samples,) - must match length of x
+        All values must satisfy: y > 0 (required for logarithm transformation)
+        Returns None if any y <= 0
+    
+    degree : int
+        Degree of polynomial in the exponent. Must be 1 or 2.
+        - degree=1: y = E₀ * e^(a₁x + a₀)
+        - degree=2: y = E₀ * e^(a₂x² + a₁x + a₀)
+    
+    Returns:
+    --------
+    dict or None
+        If successful, returns a dictionary with the following keys:
+        
+        - 'model' : callable
+            Fitted function that takes x_data and returns predicted y values.
+            Signature: model(x_data, *params) -> y_pred
+        
+        - 'params' : numpy.ndarray
+            Optimized parameters array. Structure depends on degree:
+            - degree=1: [E₀, a₁, a₀] (3 parameters)
+            - degree=2: [E₀, a₂, a₁, a₀] (4 parameters)
+        
+        - 'r2' : float
+            R² (coefficient of determination) score. Range: (-∞, 1.0]
+            Higher values indicate better fit.
+        
+        - 'equation' : str
+            Human-readable equation string.
+            Example: "y = 2.5000 * e^(1.2000x + 0.5000)"
+        
+        - 'model_type' : str
+            Always 'exponential' for this function
+        
+        - 'degree' : int
+            The polynomial degree used (1 or 2)
+        
+        - 'transform' : str
+            Always 'exp_with_coeff' for this function
+        
+        - 'E0' : float
+            The scaling coefficient E₀ extracted from params[0]
+        
+        Returns None if:
+        - Any y values are <= 0
+        - Optimization fails to converge
+        - Insufficient data points
+        - Numerical errors during fitting
+    
+    Raises:
+    -------
+    No exceptions are raised. All errors are caught and return None.
+    
+    Notes:
+    ------
+    - Uses non-linear optimization (Levenberg-Marquardt algorithm)
+    - Maximum function evaluations: 5000
+    - Initial guess: E₀ ≈ mean(y), polynomial coefficients ≈ small values
+    - Equivalent to fitting ln(y) to polynomial, but with explicit E₀ coefficient
+    
+    Examples:
+    --------
+    >>> x = np.array([0, 1, 2, 3, 4])
+    >>> y = np.array([1, 2.718, 7.389, 20.086, 54.598])  # y ≈ e^x
+    >>> result = fit_exponential(x, y, degree=1)
+    >>> print(result['equation'])
+    y = 1.0000 * e^(1.0000x + 0.0000)
+    """
     try:
         # Check if all y values are positive
         if np.any(y <= 0):
@@ -178,7 +414,92 @@ def fit_exponential(x, y, degree):
         return None
 
 def fit_inverse(x, y, degree):
-    """Fit y = I₀ / (polynomial up to 2) using non-linear optimization"""
+    """
+    Fit an inverse model: y = I₀ / (polynomial) using non-linear optimization.
+    
+    Fits a model where y is inversely proportional to a polynomial of x.
+    Uses scipy.optimize.curve_fit for non-linear least squares fitting.
+    Requires all y values to be non-zero (to avoid division issues).
+    
+    Parameters:
+    -----------
+    x : numpy.ndarray
+        Input variable values (1D array). Must be numeric and finite.
+        Shape: (n_samples,)
+    
+    y : numpy.ndarray
+        Output variable values (1D array). Must be numeric, finite, and NON-ZERO.
+        Shape: (n_samples,) - must match length of x
+        All values must satisfy: y ≠ 0 (required for reciprocal transformation)
+        Returns None if any y == 0
+    
+    degree : int
+        Degree of polynomial in the denominator. Must be 1 or 2.
+        - degree=1: y = I₀ / (a₁x + a₀)
+        - degree=2: y = I₀ / (a₂x² + a₁x + a₀)
+    
+    Returns:
+    --------
+    dict or None
+        If successful, returns a dictionary with the following keys:
+        
+        - 'model' : callable
+            Fitted function that takes x_data and returns predicted y values.
+            Signature: model(x_data, *params) -> y_pred
+            Handles division by zero by setting minimum threshold for denominator
+        
+        - 'params' : numpy.ndarray
+            Optimized parameters array. Structure depends on degree:
+            - degree=1: [I₀, a₁, a₀] (3 parameters)
+            - degree=2: [I₀, a₂, a₁, a₀] (4 parameters)
+        
+        - 'r2' : float
+            R² (coefficient of determination) score. Range: (-∞, 1.0]
+            Higher values indicate better fit.
+        
+        - 'equation' : str
+            Human-readable equation string.
+            Example: "y = 10.0000 / (1.0000x + 0.5000)"
+        
+        - 'model_type' : str
+            Always 'inverse' for this function
+        
+        - 'degree' : int
+            The polynomial degree used (1 or 2)
+        
+        - 'transform' : str
+            Always 'inv_with_coeff' for this function
+        
+        - 'I0' : float
+            The scaling coefficient I₀ extracted from params[0]
+        
+        Returns None if:
+        - Any y values are zero
+        - Optimization fails to converge
+        - Insufficient data points
+        - Numerical errors during fitting
+        - Denominator becomes zero for all x values
+    
+    Raises:
+    -------
+    No exceptions are raised. All errors are caught and return None.
+    
+    Notes:
+    ------
+    - Uses non-linear optimization (Levenberg-Marquardt algorithm)
+    - Maximum function evaluations: 5000
+    - Initial guess: I₀ ≈ mean(y), polynomial coefficients ≈ 1.0
+    - Automatically handles division by zero by setting minimum threshold (1e-10)
+    - Equivalent to fitting 1/y to polynomial, but with explicit I₀ coefficient
+    
+    Examples:
+    --------
+    >>> x = np.array([1, 2, 3, 4, 5])
+    >>> y = np.array([10, 5, 3.33, 2.5, 2])  # y ≈ 10/x
+    >>> result = fit_inverse(x, y, degree=1)
+    >>> print(result['equation'])
+    y = 10.0000 / (1.0000x + 0.0000)
+    """
     try:
         # Check if all y values are non-zero
         if np.any(y == 0):
@@ -230,6 +551,203 @@ def fit_inverse(x, y, degree):
     except:
         return None
 
+def fit_sum_sines(x, y, n_terms):
+    """
+    Fit a sum of sine functions: y = Σ(i=1 to n) S_i * sin(a_i * x + b_i) using non-linear optimization.
+    
+    Fits a model that is a sum of multiple sine terms, each with its own amplitude, frequency, and phase.
+    Uses scipy.optimize.curve_fit for non-linear least squares fitting.
+    Useful for periodic, oscillatory, or multi-frequency data.
+    
+    Parameters:
+    -----------
+    x : numpy.ndarray
+        Input variable values (1D array). Must be numeric and finite.
+        Shape: (n_samples,)
+    
+    y : numpy.ndarray
+        Output variable values (1D array). Must be numeric and finite.
+        Shape: (n_samples,) - must match length of x
+        No restrictions on sign (can be positive or negative)
+    
+    n_terms : int
+        Number of sine terms in the sum. Must be between 1 and 6 (inclusive).
+        Each term has 3 parameters: amplitude (S_i), frequency (a_i), and phase (b_i).
+        Total parameters: 3 * n_terms
+        - n_terms=1: y = S₁ * sin(a₁x + b₁) (3 parameters)
+        - n_terms=2: y = S₁ * sin(a₁x + b₁) + S₂ * sin(a₂x + b₂) (6 parameters)
+        - n_terms=3: 9 parameters
+        - n_terms=4: 12 parameters
+        - n_terms=5: 15 parameters
+        - n_terms=6: 18 parameters
+    
+    Returns:
+    --------
+    dict or None
+        If successful, returns a dictionary with the following keys:
+        
+        - 'model' : callable
+            Fitted function that takes x_data and returns predicted y values.
+            Signature: model(x_data, *params) -> y_pred
+        
+        - 'params' : numpy.ndarray
+            Optimized parameters array. Structure: [S₁, a₁, b₁, S₂, a₂, b₂, ..., Sₙ, aₙ, bₙ]
+            Length: 3 * n_terms
+            - S_i: amplitude (scaling coefficient) for term i
+            - a_i: angular frequency for term i
+            - b_i: phase shift for term i
+        
+        - 'r2' : float
+            R² (coefficient of determination) score. Range: (-∞, 1.0]
+            Higher values indicate better fit.
+        
+        - 'equation' : str
+            Human-readable equation string.
+            Example: "y = 2.0000*sin(1.5000*x+0.5000) + 0.5000*sin(3.0000*x+1.2000)"
+        
+        - 'model_type' : str
+            Always 'sum_sines' for this function
+        
+        - 'n_terms' : int
+            The number of sine terms used (same as input parameter)
+        
+        - 'transform' : str
+            Always 'sum_sines' for this function
+        
+        Returns None if:
+        - Insufficient data points (requires at least 3 * n_terms data points)
+        - Optimization fails to converge (common for n_terms >= 4)
+        - Numerical errors during fitting
+        - All fitted terms are effectively zero (amplitude < 1e-6)
+        - Invalid predictions (inf, nan)
+        - Invalid R² score (nan or inf)
+    
+    Raises:
+    -------
+    No exceptions are raised. All errors are caught and return None.
+    
+    Notes:
+    ------
+    - Uses non-linear optimization (Levenberg-Marquardt algorithm)
+    - Maximum function evaluations: 10000 (n_terms < 4) or 20000 (n_terms >= 4)
+    - Initial guess uses FFT to estimate dominant frequencies (if n_terms > 1 and len(x) > 10)
+    - Falls back to simpler initial guess if FFT-based guess fails
+    - More terms = harder optimization (more likely to fail)
+    - Requires at least 3 * n_terms data points for reliable fitting
+    
+    Examples:
+    --------
+    >>> x = np.linspace(0, 10, 100)
+    >>> y = 2*np.sin(2*x) + 0.5*np.sin(5*x)  # Two sine waves
+    >>> result = fit_sum_sines(x, y, n_terms=2)
+    >>> print(result['equation'])
+    y = 2.0000*sin(2.0000*x+0.0000) + 0.5000*sin(5.0000*x+0.0000)
+    """
+    try:
+        # Check minimum data points requirement
+        # Need at least 3*n_terms data points for n_terms sine terms (3 params per term)
+        if len(x) < 3 * n_terms:
+            return None
+        
+        # Define the function to fit: sum of n sine terms
+        # Each term: S_i * sin(a_i * x + b_i)
+        # Parameters: [S1, a1, b1, S2, a2, b2, ..., Sn, an, bn]
+        def sum_sin_func(x_data, *params):
+            result = np.zeros_like(x_data)
+            for i in range(n_terms):
+                S_i = params[i * 3]
+                a_i = params[i * 3 + 1]
+                b_i = params[i * 3 + 2]
+                result += S_i * np.sin(a_i * x_data + b_i)
+            return result
+        
+        # Improved initial guess: use FFT to estimate frequencies
+        # For higher terms, use better initial guesses
+        p0 = []
+        mean_amp = np.std(y) / n_terms if n_terms > 0 else 1.0
+        
+        # Try to estimate dominant frequencies using FFT for better initial guess
+        if len(x) > 10 and n_terms > 1:
+            # Use FFT to find dominant frequencies
+            fft_vals = np.fft.rfft(y)
+            fft_freq = np.fft.rfftfreq(len(y), d=(x[1] - x[0]) if len(x) > 1 else 1.0)
+            # Get top frequencies
+            top_indices = np.argsort(np.abs(fft_vals))[-n_terms:][::-1]
+            top_freqs = np.abs(fft_freq[top_indices]) * 2 * np.pi  # Convert to angular frequency
+            
+            for i in range(n_terms):
+                if i < len(top_freqs):
+                    freq = max(0.1, top_freqs[i])  # Ensure positive frequency
+                else:
+                    freq = 1.0 + i
+                p0.extend([mean_amp * (1 + 0.1 * i), freq, 0.0])
+        else:
+            # Simple initial guess
+            for i in range(n_terms):
+                p0.extend([mean_amp * (1 + 0.1 * i), 1.0 + i, 0.0])
+        
+        # Fit using curve_fit with increased iterations and better tolerance
+        # For more terms, increase maxfev
+        max_iterations = 20000 if n_terms >= 4 else 10000
+        
+        try:
+            popt, _ = curve_fit(sum_sin_func, x, y, p0=p0, maxfev=max_iterations, 
+                              method='lm', ftol=1e-8, xtol=1e-8)
+        except (RuntimeError, ValueError, OptimizeWarning) as e:
+            # If optimization fails, try with simpler initial guess
+            p0_simple = []
+            for i in range(n_terms):
+                p0_simple.extend([mean_amp, 1.0 + 0.5 * i, 0.0])
+            try:
+                popt, _ = curve_fit(sum_sin_func, x, y, p0=p0_simple, maxfev=max_iterations,
+                                  method='lm', ftol=1e-6, xtol=1e-6)
+            except:
+                return None
+        
+        # Predict and calculate R²
+        y_pred = sum_sin_func(x, *popt)
+        
+        # Check for invalid predictions
+        if np.any(~np.isfinite(y_pred)):
+            return None
+        
+        r2 = r2_score(y, y_pred)
+        
+        # Check if R² is reasonable (not NaN or infinite)
+        if not np.isfinite(r2):
+            return None
+        
+        # Generate equation string
+        terms = []
+        for i in range(n_terms):
+            S_i = popt[i * 3]
+            a_i = popt[i * 3 + 1]
+            b_i = popt[i * 3 + 2]
+            if abs(S_i) > 1e-6:  # Only include significant terms
+                if abs(b_i) < 1e-6:
+                    terms.append(f"{S_i:.4f}*sin({a_i:.4f}*x)")
+                else:
+                    sign = "+" if b_i >= 0 else ""
+                    terms.append(f"{S_i:.4f}*sin({a_i:.4f}*x{sign}{b_i:.4f})")
+        
+        if not terms:
+            return None
+        
+        equation = "y = " + " + ".join(terms)
+        
+        return {
+            'model': sum_sin_func,
+            'params': popt,
+            'r2': r2,
+            'equation': equation,
+            'model_type': 'sum_sines',
+            'n_terms': n_terms,
+            'transform': 'sum_sines'
+        }
+    except Exception as e:
+        # Silently fail - optimization is difficult for high-order models
+        return None
+
 def predict_model(x, model_info):
     """Predict y values based on model type"""
     model = model_info['model']
@@ -278,6 +796,11 @@ def predict_model(x, model_info):
             # Avoid division by zero
             inv_pred = np.where(np.abs(inv_pred) < 1e-10, np.sign(inv_pred) * 1e-10, inv_pred)
             return 1.0 / inv_pred
+    elif model_type == 'sum_sines':
+        if transform == 'sum_sines':
+            # Sum of sines: y = Σ S_i * sin(a_i * x + b_i)
+            params = model_info['params']
+            return model(x, *params)
     
     # Fallback for polynomial
     poly_features = model_info.get('poly_features')
@@ -375,6 +898,21 @@ def analyze_relationships(df):
                         best_r2 = result['r2']
                         best_model_info = result
             
+            # Test sum of sines: y = Σ(i=1 to n) S_i * sin(a_i * x + b_i) where n up to 6
+            for n_terms in range(1, 7):
+                result = fit_sum_sines(x_clean, y_clean, n_terms)
+                if result:
+                    all_models.append({
+                        'model_type': result['model_type'],
+                        'degree': result.get('n_terms', None),
+                        'equation': result['equation'],
+                        'r2_score': result['r2'],
+                        'coefficient': None  # Multiple coefficients, not a single one
+                    })
+                    if result['r2'] > best_r2:
+                        best_r2 = result['r2']
+                        best_model_info = result
+            
             if best_model_info is None:
                 continue
             
@@ -406,14 +944,15 @@ def create_plot(x, y, model_info, var1, var2, equation, r2):
     # Scatter plot
     plt.scatter(x, y, alpha=0.6, s=50)
     
-    # Best fit line
-    x_sorted = np.sort(x)
-    y_pred = predict_model(x_sorted, model_info)
+    # Best fit line with high resolution (100 points)
+    x_min, x_max = np.min(x), np.max(x)
+    x_smooth = np.linspace(x_min, x_max, 100)  # 100 points for smooth curve
+    y_pred = predict_model(x_smooth, model_info)
     
     # Filter out invalid predictions (inf, nan)
     valid_mask = np.isfinite(y_pred) & (y_pred > -1e10) & (y_pred < 1e10)
     if np.any(valid_mask):
-        x_plot = x_sorted[valid_mask]
+        x_plot = x_smooth[valid_mask]
         y_plot = y_pred[valid_mask]
         plt.plot(x_plot, y_plot, 'r-', linewidth=2, label=f'Best Fit (R² = {r2:.4f})')
     

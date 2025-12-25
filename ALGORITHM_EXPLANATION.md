@@ -227,6 +227,67 @@ For inverse relationship:
 
 ---
 
+### 5. Sum of Sines Models
+
+**Range:** 1 to 6 sine terms
+
+**Mathematical Form:**
+- 1 term: `y = S₁ * sin(a₁x + b₁)`
+- 2 terms: `y = S₁ * sin(a₁x + b₁) + S₂ * sin(a₂x + b₂)`
+- ...
+- 6 terms: `y = Σ(i=1 to 6) S_i * sin(a_i * x + b_i)`
+
+**Fitting Process:**
+1. **Non-Linear Optimization:**
+   - Use `scipy.optimize.curve_fit` for non-linear least squares fitting
+   - Define function: `y = Σ(i=1 to n) S_i * sin(a_i * x + b_i)`
+   - For n terms, there are 3n parameters: `[S₁, a₁, b₁, S₂, a₂, b₂, ..., Sₙ, aₙ, bₙ]`
+   - Initial guess: distribute amplitude across terms, use different frequencies
+2. **Fitting:**
+   - Optimize all parameters simultaneously
+   - Minimize sum of squared residuals
+3. **Prediction:**
+   - Use fitted parameters: `y_pred = Σ S_i * sin(a_i * x + b_i)`
+4. **R² Calculation:**
+   - Compare `y_pred` with actual `y` values
+
+**Mathematical Justification:**
+```
+Given: y = Σ(i=1 to n) S_i * sin(a_i * x + b_i)
+This is a Fourier-like series with polynomial phase shifts
+Each term has:
+- Amplitude: S_i (scaling coefficient)
+- Frequency: a_i (angular frequency)
+- Phase: b_i (phase shift)
+
+Solution: Use non-linear optimization to fit all parameters
+Result: y = S₁*sin(a₁x+b₁) + S₂*sin(a₂x+b₂) + ... + Sₙ*sin(aₙx+bₙ)
+```
+
+**Example:**
+For oscillatory data:
+- Original: `y = [0.0, 1.0, 0.0, -1.0, 0.0, 1.0, ...]` (sine wave)
+- Fit: `y = 1.0*sin(1.0*x + 0.0)`
+- For more complex: `y = 2.0*sin(2.0*x+1.0) + 0.1*sin(10.0*x+3.0)`
+
+**When to Use:**
+- Periodic or oscillatory data
+- Signal processing applications
+- Wave analysis
+- Fourier-like decompositions
+- Multiple frequency components
+
+**Parameter Count:**
+- 1 term: 3 parameters (S₁, a₁, b₁)
+- 2 terms: 6 parameters
+- 3 terms: 9 parameters
+- ...
+- 6 terms: 18 parameters
+
+**Note:** The algorithm tests all combinations from 1 to 6 terms and selects the best fit based on R² score.
+
+---
+
 ## R² Score Calculation
 
 The R² (coefficient of determination) score measures how well the model fits the data:
@@ -262,7 +323,8 @@ The algorithm selects the best model using the following criteria:
    - Logarithmic: 2 models (degrees 1-2)
    - Exponential: 2 models (degrees 1-2)
    - Inverse: 2 models (degrees 1-2)
-   - **Total: 12 models tested per variable pair**
+   - Sum of Sines: 6 models (1-6 terms)
+   - **Total: 18 models tested per variable pair**
 
 2. **Calculate R² for Each:**
    - Each model is fitted to the data
@@ -409,6 +471,9 @@ y: [2.72, 7.39, 20.09, 54.60, 148.41]
 **Step 3: Test Other Models**
 - Logarithmic: R² = 0.65
 - Inverse: R² = 0.40
+- Sum of Sines (1 term): R² = 0.30
+- Sum of Sines (2 terms): R² = 0.45
+- ...
 
 **Step 4: Select Best**
 - Exponential (degree 1) has highest R² = 0.99
